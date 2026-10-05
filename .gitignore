@@ -3,3 +3,5 @@ node_modules/
 results/
 *.log
 .DS_Store
+analysis/figures/
+__pycache__/

@@ -3,7 +3,10 @@
 **A measurement study of live-update delivery.** One trivial event stream, served five ways —
 short polling, adaptive polling, long polling, Server-Sent Events, WebSocket — and measured
 head-to-head: end-to-end latency (p50/p95/p99), bytes per client, server CPU/memory, and
-missed-update rate, from 10 to 10,000 concurrent clients.
+missed-update rate, from 50 to 10,000 concurrent clients.
+
+The write-up is [`docs/index.html`](docs/index.html) — *The Price of Freshness* — built from the
+versioned runs in `data/`.
 
 The application is deliberately trivial. The contribution is the rigor of the comparison and the
 resulting **decision rule**: *for a given freshness target and client count, which transport wins,
@@ -64,17 +67,31 @@ npm run netem -- --transport=ws --clients=500 --profile=wifi
 ./docker/netem.sh clear
 ```
 
-Loss is **correlated** (real networks lose in bursts; uncorrelated loss unrealistically flatters
-per-packet recovery). Packet reordering is deliberately off — TCP treats it as loss and it would
-confound the loss axis. Shaping is egress-only (server→client), so a polling transport's request
-leg stays fast: any polling disadvantage measured here is a **lower** bound.
+Shaping is egress-only (server→client), so a polling transport's request leg stays fast: any
+polling disadvantage measured here is a **lower** bound. Packet reordering is deliberately off —
+TCP treats it as loss and it would confound the loss axis.
+
+Two known defects of this rig, found after the matrix was run (the data in `data/` was produced
+with them, so `docker/netem.sh` is left unchanged to match it):
+
+- **The loss profiles apply almost no loss.** `wifi`, `mobile` and `lossy` request loss through
+  netem's deprecated correlation argument (`loss P% C%`), whose generator in practice drops
+  almost nothing (simulated 1e-7–2e-6 instead of 0.5–3%). Treat them as delay + jitter profiles;
+  `satellite`'s uncorrelated 0.1% is the only loss actually applied. A fix would use plain `loss`
+  or `loss gemodel`.
+- **The default 1,000-packet queue throttles push.** No profile sets `limit`, and at 300 ms delay
+  the push streams keep ~2,400 packets in flight while the polling transports stay under 1,000, so
+  push latencies under `satellite` sit 70–100 ms above the delay model. A fix would add e.g.
+  `limit 10000`.
 
 Measurement-integrity details that matter:
 
 - **Clock** — high-resolution monotonic time, calibrated per process against the shared system
   clock (median of 301 `Date.now()` samples), because raw `performance.timeOrigin` carries
-  ~0.3–1.5ms of per-process error. Cross-process agreement is then bounded at ~0.5ms — the
-  instrument's resolution floor. Latencies that still measure negative are clamped to 0 and
+  ~0.3–1.5ms of per-process error. Because `Date.now()` ticks in whole milliseconds, each
+  process keeps up to ±0.5ms of residual, so a producer–client pair can disagree by up to ±1ms —
+  the instrument's resolution floor; differences below ~1ms are not claims. Latencies that still
+  measure negative are clamped to 0 and
   **counted** (`clampedSubResolution`), never silently dropped: silent dropping once censored
   31.8% of an SSE run's samples — all of them the fastest ones.
 - **Generator saturation is detected, not ignored** — each load worker records its own event-loop
@@ -92,8 +109,10 @@ Measurement-integrity details that matter:
   server from a killed sweep silently served (and corrupted) a later cell's measurements.
 - **Serialize-once fan-out** — the server parses each Redis message once and reuses the original
   JSON string for every SSE/WS client, so results reflect transport overhead, not `JSON.stringify`.
-- **Calibration** — measured short-poll latency matches the analytical model (p50 ≈ interval/2,
-  p95 ≈ interval for uniform arrival), validating the instrument end to end.
+- **Calibration** — fixed polling has a known answer: with a 0.9–1.1 s jittered interval the
+  sampling-delay model gives p50 = 500 ms, p99 ≈ 1,037 ms and a mean of 501.7 ms. All 27 replicates
+  from 50 to 5,000 clients put p50–p99 in exactly those histogram buckets, and the exact mean came
+  out 0.5–4 ms above the model — bounding any common timestamp bias to a few milliseconds.
 
 ## Known limits (stated up front)
 
@@ -105,6 +124,16 @@ Measurement-integrity details that matter:
   here is single-instance. Horizontal scaling is a design property demonstrated, not a measurement.
 - **Single-host clock.** Cross-process latency relies on a shared system clock; multi-host runs
   would need explicit clock-offset estimation.
+- **Shared, mixed-core host.** Server, producer, Redis and six load-generator processes share one
+  fanless M1 laptop (4 performance + 4 efficiency cores). The same cell, run in two back-to-back
+  sessions with unchanged code, differed 1.1–1.6× in server CPU — so compare CPU only between
+  transports run in the same session, never across sessions.
+- **Socket model.** Simulated polling clients share one keep-alive socket pool per load-generator
+  process; each SSE/WS client holds its own connection. That favours polling's server cost and
+  means the 10,000-client tier compares connection counts as much as transports — it is reported
+  descriptively, not ranked.
+- **Run order.** Within each round the transport order is fixed (SSE always runs just before WS),
+  so small differences between adjacent transports are confounded with run order.
 - Requires Node ≥ 18 and a local Redis (`redis-cli ping` → `PONG`). Everything runs locally at $0.
 
 ## Quick start
@@ -120,6 +149,8 @@ npm run dev     # leaves server + producer running for manual poking
 - [x] M1 - server: 5 transports, producer, Redis fan-out, metrics (verified end-to-end)
 - [x] M2 - load harness: parallel workers, warmup/measure phases, per-run JSON + sweep CSV
 - [x] M3a - replicated sweeps (interleaved reps, median + spread, trust gating)
-- [x] M3b - flaky-network rig: containerized server + correlated-loss netem profiles
-- [ ] M3c - run the impairment matrix (profile x transport) and fold it into the dataset
-- [ ] M4 - analysis + writeup: freshness-vs-cost frontier, crossover points, decision rule
+- [x] M3b - flaky-network rig: containerized server + netem delay/jitter profiles (see the two
+  rig defects above)
+- [x] M3c - impairment matrix run: 5 profiles × 5 transports × 2 reps — indicative only (n=2)
+- [x] M4 - write-up: [`docs/index.html`](docs/index.html); figures regenerate from `data/` via
+  `python3 analysis/make_figures.py`, per-run CSVs via `python3 analysis/export_detail.py`
