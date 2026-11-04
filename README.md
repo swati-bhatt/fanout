@@ -8,6 +8,8 @@ missed-update rate, from 50 to 10,000 concurrent clients.
 The write-up is [`docs/index.html`](docs/index.html) — *The Price of Freshness* — built from the
 versioned runs in `data/`.
 
+**How this was built.** I designed and directed this study. The code, experiments and analysis were developed with Claude (Anthropic) as an AI pair programmer, and the claim-verification and review passes described in §05 were AI-assisted as well. Every claim was re-derived from the raw run data in `data/`, and I have reviewed the results and take responsibility for them.
+
 The application is deliberately trivial. The contribution is the rigor of the comparison and the
 resulting **decision rule**: *for a given freshness target and client count, which transport wins,
 and where are the crossover points?*
