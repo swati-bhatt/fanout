@@ -97,7 +97,8 @@ tr.hl td{background:var(--acc-bg)}
 .fig{margin:30px 0;max-width:900px}
 .fig img{width:100%;height:auto;display:block;border:1px solid var(--rule);
   border-radius:2px;background:var(--figbg)}
-.fig-d{display:none}
+/* .fig scope needed: plain .fig-d lost to .fig img{display:block}, showing both images in light mode */
+.fig .fig-d{display:none}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .fig-l{display:none}
   :root:not([data-theme="light"]) .fig-d{display:block}}
 :root[data-theme="dark"] .fig-l{display:none}
