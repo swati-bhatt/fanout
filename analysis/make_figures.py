@@ -1,7 +1,9 @@
 """Regenerate every figure in the paper from the versioned data in data/.
 
-Each figure is rendered twice -- for a light and a dark page -- because the paper
-follows the reader's color scheme. Medians are recomputed here from the per-run file
+Each figure is rendered four times: light and dark (the paper follows the reader's color
+scheme), each in a wide layout for laptops and a narrow one for phones. The wide charts
+scale down to ~5 px text on a phone, so the narrow layout uses larger text and a legend
+below the plot instead of labels at the line ends. Medians are recomputed here from the per-run file
 rather than read from the pre-aggregated cells CSV, so a figure can never silently
 disagree with the raw runs.
 
@@ -36,6 +38,13 @@ THEMES = {
 }
 SANS = "Helvetica Neue"
 MONO = "Menlo"
+
+# Wide: ~900 px on a laptop. Narrow: ~330 px on a phone, rendered at 4.2 in so 10.5 pt text
+# lands near 11 px on screen.
+LAYOUTS = {
+    "wide": dict(mobile=False, w=9.0, tick=9, axis=10, label=9.5, note=9),
+    "narrow": dict(mobile=True, w=4.2, tick=10.5, axis=11, label=11, note=10),
+}
 
 
 def load_runs():
@@ -78,25 +87,41 @@ def cells(runs, duration=None):
     return out
 
 
-def style(ax, t):
+def style(ax, t, L):
     ax.set_facecolor(t["bg"])
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     for s in ("left", "bottom"):
         ax.spines[s].set_color(t["base"])
         ax.spines[s].set_linewidth(0.8)
-    ax.tick_params(colors=t["ink2"], labelsize=9, length=0, pad=6)
+    ax.tick_params(colors=t["ink2"], labelsize=L["tick"], length=0, pad=6)
     for lab in ax.get_xticklabels() + ax.get_yticklabels():
         lab.set_fontfamily(MONO)
     ax.grid(True, axis="y", color=t["grid"], linewidth=0.8)
     ax.set_axisbelow(True)
 
 
-def axis_label(ax, t, x=None, y=None):
+def axis_label(ax, t, L, x=None, y=None):
     if x:
-        ax.set_xlabel(x, fontfamily=SANS, fontsize=10, color=t["ink2"], labelpad=8)
+        ax.set_xlabel(x, fontfamily=SANS, fontsize=L["axis"], color=t["ink2"], labelpad=8)
     if y:
-        ax.set_ylabel(y, fontfamily=SANS, fontsize=10, color=t["ink2"], labelpad=8)
+        ax.set_ylabel(y, fontfamily=SANS, fontsize=L["axis"], color=t["ink2"], labelpad=8)
+
+
+def finish_lines(fig, ax, t, L, ends, x_end, x_label, wide_adjust):
+    """Lay out a line chart: direct end labels when wide, a legend below the plot when narrow."""
+    if not L["mobile"]:
+        fig.subplots_adjust(**{k: v for k, v in wide_adjust.items() if not k.startswith("m_")})
+        end_labels(ax, t, ends, x_end, x_label)
+        return
+    from matplotlib.lines import Line2D
+    handles = [Line2D([0], [0], color=t["series"][k], lw=2, marker="o", markersize=5,
+                      markeredgecolor=t["bg"]) for k in ORDER]
+    fig.legend(handles, [NAMES[k] for k in ORDER], loc="lower center", ncol=2, frameon=False,
+               prop={"family": SANS, "size": L["label"]}, labelcolor=t["ink"],
+               handlelength=1.6, columnspacing=1.2, bbox_to_anchor=(0.5, 0.005))
+    fig.subplots_adjust(left=wide_adjust.get("m_left", 0.2), right=0.95, top=0.97,
+                        bottom=wide_adjust.get("m_bottom", 0.34))
 
 
 def end_labels(ax, t, items, x_end, x_label, gap_pt=13):
@@ -137,8 +162,8 @@ def ms_ticks(ax, vals):
     ax.set_yticklabels([("%g s" % (v / 1000)) if v >= 1000 else ("%g ms" % v) for v in vals])
 
 
-def fig_latency_scale(c, t, clients):
-    fig, ax = plt.subplots(figsize=(9, 4.5))
+def fig_latency_scale(c, t, L, clients):
+    fig, ax = plt.subplots(figsize=(L["w"], 4.5 if not L["mobile"] else 4.8))
     fig.patch.set_facecolor(t["bg"])
     xs = list(range(len(clients)))
     ends = []
@@ -161,16 +186,16 @@ def fig_latency_scale(c, t, clients):
     ax.set_xticks(xs)
     ax.set_xticklabels([f"{n:,}" for n in clients])
     ax.set_xlim(-0.25, len(clients) - 1 + 0.25)
-    style(ax, t)
-    axis_label(ax, t, x="concurrent clients (20 events/s)", y="p99 delivery latency")
-    fig.subplots_adjust(left=0.1, right=0.8, top=0.95, bottom=0.15)
-    end_labels(ax, t, ends, len(clients) - 1, len(clients) - 1 + 0.25)
+    style(ax, t, L)
+    axis_label(ax, t, L, x="concurrent clients (20 events/s)", y="p99 delivery latency")
+    finish_lines(fig, ax, t, L, ends, len(clients) - 1, len(clients) - 1 + 0.25,
+                 dict(left=0.1, right=0.8, top=0.95, bottom=0.15, m_left=0.21))
     return fig
 
 
-def fig_cpu_rate(c, t):
+def fig_cpu_rate(c, t, L):
     rates = [1.0, 20.0, 100.0]
-    fig, ax = plt.subplots(figsize=(9, 4.4))
+    fig, ax = plt.subplots(figsize=(L["w"], 4.4 if not L["mobile"] else 4.8))
     fig.patch.set_facecolor(t["bg"])
     ends = []
     for k in ORDER:
@@ -185,7 +210,7 @@ def fig_cpu_rate(c, t):
         ax.scatter(rates, ys, s=34, color=col, edgecolor=t["bg"], linewidth=1.5, zorder=4)
         ends.append((k, ys[-1]))
     ax.axhline(100, color=t["base"], lw=0.9, ls=(0, (4, 4)), zorder=1)
-    ax.text(0.9, 101.5, "one core", fontsize=9, fontfamily=SANS, color=t["ink2"], va="bottom")
+    ax.text(0.9, 101.5, "one core", fontsize=L["note"], fontfamily=SANS, color=t["ink2"], va="bottom")
     # Rate spans two decades; a log axis keeps segment slopes honest. Only three rates were
     # measured, so where two lines cross between them is interpolation, not measurement.
     ax.set_xscale("log")
@@ -196,41 +221,54 @@ def fig_cpu_rate(c, t):
     ax.set_ylim(0, 108)
     ax.yaxis.set_major_locator(FixedLocator([0, 25, 50, 75, 100]))
     ax.set_yticklabels(["0%", "25%", "50%", "75%", "100%"])
-    style(ax, t)
-    axis_label(ax, t, x="events per second, log scale (500 clients)", y="server CPU")
-    fig.subplots_adjust(left=0.1, right=0.8, top=0.95, bottom=0.15)
-    end_labels(ax, t, ends, 100, 125)
+    style(ax, t, L)
+    axis_label(ax, t, L, x="events/s, log scale (500 clients)" if L["mobile"] else
+               "events per second, log scale (500 clients)", y="server CPU")
+    finish_lines(fig, ax, t, L, ends, 100, 125,
+                 dict(left=0.1, right=0.8, top=0.95, bottom=0.15, m_left=0.2))
     return fig
 
 
-def fig_frontier(c, t):
-    fig, ax = plt.subplots(figsize=(9, 4.5))
+def fig_frontier(c, t, L):
+    fig, ax = plt.subplots(figsize=(L["w"], 4.5 if not L["mobile"] else 4.4))
     fig.patch.set_facecolor(t["bg"])
     offs = {"poll": (8, 0), "poll-debounced": (8, 0), "longpoll": (-8, 0), "sse": (8, 7), "ws": (8, -7)}
+    if L["mobile"]:  # narrow: keep labels clear of each other and of the plot edges
+        offs = {"poll": (8, 0), "poll-debounced": (-9, 0), "longpoll": (0, 12), "sse": (8, 8), "ws": (8, -8)}
     for k in ORDER:
         d = c[(k, 2000, 20.0)]
         ax.scatter(d["cpu"], d["p99"], s=90, color=t["series"][k], edgecolor=t["bg"], linewidth=2, zorder=4)
         dx, dy = offs[k]
+        ha = "right" if dx < 0 else ("center" if dx == 0 else "left")
         ax.annotate(NAMES[k], (d["cpu"], d["p99"]), xytext=(dx, dy), textcoords="offset points",
-                    ha="right" if dx < 0 else "left", va="center", fontsize=9.5, fontfamily=SANS,
+                    ha=ha, va="center", fontsize=L["label"], fontfamily=SANS,
                     fontweight="medium", color=t["ink"])
     ax.set_yscale("log")
     ax.set_ylim(8, 2000)
     ms_ticks(ax, [10, 30, 100, 300, 1000])
     ax.set_xlim(0, 140)
     ax.xaxis.set_major_locator(FixedLocator([0, 25, 50, 75, 100, 125]))
-    ax.set_xticklabels(["0%", "25%", "50%", "75%", "100%", "125%"])
+    if L["mobile"]:
+        ax.xaxis.set_major_locator(FixedLocator([0, 50, 100]))
+        ax.set_xticklabels(["0%", "50%", "100%"])
+    else:
+        ax.set_xticklabels(["0%", "25%", "50%", "75%", "100%", "125%"])
     ax.axvline(100, color=t["base"], lw=0.9, ls=(0, (4, 4)), zorder=1)
-    ax.text(101.5, 1500, "one core", fontsize=9, fontfamily=SANS, color=t["ink2"], va="center")
-    ax.text(3, 10.5, "lower-left is fresher and cheaper", fontsize=9, fontfamily=SANS, color=t["ink2"])
-    style(ax, t)
+    ax.text(101.5, 1500, "one core", fontsize=L["note"], fontfamily=SANS, color=t["ink2"], va="center")
+    ax.text(3, 10.5, "lower-left: fresher, cheaper" if L["mobile"] else "lower-left is fresher and cheaper",
+            fontsize=L["note"], fontfamily=SANS, color=t["ink2"])
+    style(ax, t, L)
     ax.grid(True, axis="x", color=t["grid"], linewidth=0.8)
-    axis_label(ax, t, x="server CPU (2,000 clients, 20 events/s)", y="p99 delivery latency")
-    fig.subplots_adjust(left=0.1, right=0.97, top=0.95, bottom=0.15)
+    axis_label(ax, t, L, x="server CPU (2,000 clients, 20 ev/s)" if L["mobile"] else
+               "server CPU (2,000 clients, 20 events/s)", y="p99 delivery latency")
+    if L["mobile"]:
+        fig.subplots_adjust(left=0.21, right=0.95, top=0.95, bottom=0.17)
+    else:
+        fig.subplots_adjust(left=0.1, right=0.97, top=0.95, bottom=0.15)
     return fig
 
 
-def fig_netem(nrows, t):
+def fig_netem(nrows, t, L):
     prof = ["clean", "wifi", "lossy", "mobile", "satellite"]
     # Label each profile by the delay that was actually applied. The wifi, lossy and mobile
     # profiles also REQUESTED loss, but through netem's deprecated correlation option, which in
@@ -239,7 +277,9 @@ def fig_netem(nrows, t):
     g = defaultdict(list)
     for r in nrows:
         g[(r["profile"], r["transport"])].append(float(r["p50ms"]))
-    fig, ax = plt.subplots(figsize=(9, 4.5))
+    if L["mobile"]:  # narrow: the ± jitter is in the caption; delay alone fits under each name
+        sub = ["", "20 ms", "30 ms", "60 ms", "300 ms"]
+    fig, ax = plt.subplots(figsize=(L["w"], 4.5 if not L["mobile"] else 4.8))
     fig.patch.set_facecolor(t["bg"])
     ends = []
     for k in ORDER:
@@ -255,19 +295,21 @@ def fig_netem(nrows, t):
     ax.set_xticklabels([f"{p}\n{s}" for p, s in zip(prof, sub)])
     for lab in ax.get_xticklabels():
         lab.set_fontfamily(SANS)
-    ax.set_xlim(-0.2, 4.2)
-    style(ax, t)
+    ax.set_xlim(-0.2, 4.2) if not L["mobile"] else ax.set_xlim(-0.35, 4.35)
+    style(ax, t, L)
     for lab in ax.get_xticklabels():
         lab.set_fontfamily(SANS)
-    axis_label(ax, t, y="p50 delivery latency")
-    fig.subplots_adjust(left=0.1, right=0.8, top=0.95, bottom=0.18)
-    end_labels(ax, t, ends, 4, 4.2)
+        if L["mobile"]:
+            lab.set_fontsize(L["tick"] - 0.5)
+    axis_label(ax, t, L, y="p50 delivery latency")
+    finish_lines(fig, ax, t, L, ends, 4, 4.2,
+                 dict(left=0.1, right=0.8, top=0.95, bottom=0.18, m_left=0.21, m_bottom=0.29))
     return fig
 
 
-def fig_bandwidth(c, t):
+def fig_bandwidth(c, t, L):
     rates = [1.0, 20.0, 100.0]
-    fig, ax = plt.subplots(figsize=(9, 4.4))
+    fig, ax = plt.subplots(figsize=(L["w"], 4.4 if not L["mobile"] else 4.8))
     fig.patch.set_facecolor(t["bg"])
     ends = []
     for k in ORDER:
@@ -286,10 +328,12 @@ def fig_bandwidth(c, t):
     ax.xaxis.set_minor_locator(NullLocator())
     ax.set_xticklabels(["1", "20", "100"])
     ax.set_xlim(0.8, 125)
-    style(ax, t)
-    axis_label(ax, t, x="events per second, log scale (500 clients)", y="server-to-client bytes per event")
-    fig.subplots_adjust(left=0.11, right=0.8, top=0.95, bottom=0.15)
-    end_labels(ax, t, ends, 100, 125)
+    style(ax, t, L)
+    axis_label(ax, t, L, x="events/s, log scale (500 clients)" if L["mobile"] else
+               "events per second, log scale (500 clients)",
+               y="bytes per event" if L["mobile"] else "server-to-client bytes per event")
+    finish_lines(fig, ax, t, L, ends, 100, 125,
+                 dict(left=0.11, right=0.8, top=0.95, bottom=0.15, m_left=0.22))
     return fig
 
 
@@ -305,19 +349,21 @@ def main():
     n = load_netem()
     clients = [int(x) for x in a.clients.split(",")]
     figs = {
-        "latency-scale": lambda t: fig_latency_scale(core, t, clients),
-        "cpu-rate": lambda t: fig_cpu_rate(rate, t),
-        "frontier": lambda t: fig_frontier(core, t),
-        "netem": lambda t: fig_netem(n, t),
-        "bandwidth": lambda t: fig_bandwidth(rate, t),
+        "latency-scale": lambda t, L: fig_latency_scale(core, t, L, clients),
+        "cpu-rate": lambda t, L: fig_cpu_rate(rate, t, L),
+        "frontier": lambda t, L: fig_frontier(core, t, L),
+        "netem": lambda t, L: fig_netem(n, t, L),
+        "bandwidth": lambda t, L: fig_bandwidth(rate, t, L),
     }
     for name, make in figs.items():
-        for theme, t in THEMES.items():
-            fig = make(t)
-            p = os.path.join(a.out, f"{name}-{theme}.png")
-            fig.savefig(p, dpi=200, facecolor=t["bg"])
-            plt.close(fig)
-            print(f"{os.path.relpath(p, ROOT)}  {os.path.getsize(p) // 1024} KB")
+        for lname, L in LAYOUTS.items():
+            for theme, t in THEMES.items():
+                fig = make(t, L)
+                suffix = "" if lname == "wide" else "-m"
+                p = os.path.join(a.out, f"{name}-{theme}{suffix}.png")
+                fig.savefig(p, dpi=200, facecolor=t["bg"])
+                plt.close(fig)
+                print(f"{os.path.basename(p)}  {os.path.getsize(p) // 1024} KB")
 
 
 if __name__ == "__main__":
