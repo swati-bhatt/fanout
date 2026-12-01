@@ -23,7 +23,7 @@ FIELDS = [
     "serverConnectionsAtEnd", "serverRequests", "serverEventsDelivered", "serverBackpressure",
     "wireBytesPerClient", "serverCpuPct", "serverRssMaxMB",
     "serverLoopP99SliceMaxMs", "serverLoopP99SliceMedMs",
-    "generatorLoopP99ms", "generatorLimited",
+    "generatorLoopP99ms", "generatorLimited", "meanMs", "minMs",
 ]
 
 
@@ -45,6 +45,7 @@ def row(r, rep):
         "serverLoopP99SliceMaxMs": srv.get("loopDelayP99SliceMaxMs", ""),
         "serverLoopP99SliceMedMs": srv.get("loopDelayP99SliceMedMs", ""),
         "generatorLoopP99ms": g.get("loopDelayP99Ms", ""), "generatorLimited": g.get("generatorLimited", ""),
+        "meanMs": L.get("mean", ""), "minMs": L.get("min", ""),
     }
 
 
@@ -70,7 +71,7 @@ def main():
 
     nfields = ["runId", "profile", "transport", "clients", "rate", "wallSec", "latSamples",
                "p50ms", "p95ms", "p99ms", "maxMs", "deliveryRatio", "missed", "reconnects",
-               "connectFailures", "errors", "wireBytesPerClient", "generatorLimited"]
+               "connectFailures", "errors", "wireBytesPerClient", "generatorLimited", "meanMs", "minMs"]
     nruns = []
     for p in glob.glob(os.path.join(ROOT, "results", "netem", "*.json")):
         r = json.load(open(p))
@@ -84,6 +85,7 @@ def main():
             "connectFailures": res.get("connectFailures", 0), "errors": res.get("errors", 0),
             "wireBytesPerClient": r["serverWire"].get("bytesPerClient", ""),
             "generatorLimited": r["generator"].get("generatorLimited", ""),
+            "meanMs": L.get("mean", ""), "minMs": L.get("min", ""),
         })
     nruns.sort(key=lambda x: (x["profile"], x["transport"], x["runId"]))
     nout = os.path.join(ROOT, "data", "netem-matrix-2026-08-27-detail.csv")

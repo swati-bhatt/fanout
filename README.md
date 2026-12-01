@@ -113,8 +113,9 @@ Measurement-integrity details that matter:
   JSON string for every SSE/WS client, so results reflect transport overhead, not `JSON.stringify`.
 - **Calibration** — fixed polling has a known answer: with a 0.9–1.1 s jittered interval the
   sampling-delay model gives p50 = 500 ms, p99 ≈ 1,037 ms and a mean of 501.7 ms. All 27 replicates
-  from 50 to 5,000 clients put p50–p99 in exactly those histogram buckets, and the exact mean came
-  out 0.5–4 ms above the model — bounding any common timestamp bias to a few milliseconds.
+  from 50 to 5,000 clients put p50–p99 in exactly those histogram buckets, and at 20 and 100 events/s
+  the exact mean came out 0.4–4 ms above the model — bounding any common timestamp bias to a few
+  milliseconds. (At 1 event/s a run sees only 30 events, so its mean is too noisy to use.)
 
 ## Known limits (stated up front)
 
