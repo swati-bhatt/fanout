@@ -45,6 +45,8 @@ npm run sweep -- --tier=core  --reps=5   # headline cells: 5 transports x {50,50
 npm run sweep -- --tier=rate  --reps=3   # arrival-rate axis: c=500 x {1,20,100} ev/s
 npm run sweep -- --tier=scale --reps=3   # C10K frontier: {5000,10000} clients
 npm run aggregate                        # median + spread per cell, with trust gating
+python3 analysis/export_detail.py        # results/*.json -> per-run CSVs in data/
+python3 analysis/make_figures.py         # data/ -> every figure in the paper
 ```
 
 **Replicates are interleaved, not blocked.** `--reps=5` runs every cell once, then every cell
@@ -146,14 +148,3 @@ npm install
 npm run smoke   # spawns server + producer, probes all 5 transports, prints a latency table (~10 s)
 npm run dev     # leaves server + producer running for manual poking
 ```
-
-## Status
-
-- [x] M1 - server: 5 transports, producer, Redis fan-out, metrics (verified end-to-end)
-- [x] M2 - load harness: parallel workers, warmup/measure phases, per-run JSON + sweep CSV
-- [x] M3a - replicated sweeps (interleaved reps, median + spread, trust gating)
-- [x] M3b - flaky-network rig: containerized server + netem delay/jitter profiles (see the two
-  rig defects above)
-- [x] M3c - impairment matrix run: 5 profiles × 5 transports × 2 reps — indicative only (n=2)
-- [x] M4 - write-up: [`docs/index.html`](docs/index.html); figures regenerate from `data/` via
-  `python3 analysis/make_figures.py`, per-run CSVs via `python3 analysis/export_detail.py`
